@@ -1,0 +1,247 @@
+GUIDE TO RUNNING PIPELINES END-TO-END FOR EACH MODEL  
+======================================================================
+
+0. GENERAL SETUP
+----------------------------------------------------------------------
+1) Open a terminal and cd into the project:
+
+2) Activate the virtual environment:
+   source venv/bin/activate
+
+3) (If required libraries are missing) install as needed:
+   # Faster R-CNN
+   pip install -r requirements_fasterrcnn.txt
+
+   # Mask R-CNN
+   pip install -r requirements_maskrcnn.txt
+
+   # SSD
+   pip install -r requirements_ssd.txt
+
+   # YOLO
+   pip install ultralytics opencv-python numpy pillow tqdm
+
+4) Make sure the original MVTec dataset exists at:
+   datasets/mvtec/bottle/...
+
+
+1. FASTER R-CNN – GOOD/DEFECT CLASSIFICATION
+======================================================================
+
+1.1. Pipeline WITH AUGMENTATION (standard balanced dataset)
+----------------------------------------------------------------------
+Run the full pipeline: prepare balanced dataset -> train -> inference on test (good / broken_large / broken_small / contamination).
+
+STEPS:
+1) (Virtual env already activated – see section 0)
+
+2) Run the script:
+   ./run_full_pipeline.sh
+
+The script will:
+ - Create the balanced dataset: datasets/mvtec_balanced/bottle
+ - Train the model: runs/fasterrcnn_balanced/balanced_resnet50_YYYYMMDD_HHMMSS
+ - Run inference on:
+     datasets/mvtec/bottle/test/good
+     datasets/mvtec/bottle/test/broken_large
+     datasets/mvtec/bottle/test/broken_small
+     datasets/mvtec/bottle/test/contamination
+ - Save results to:
+     runs/inference_final/...
+
+
+1.2. Pipeline WITHOUT AUGMENTATION (same balanced dataset, transforms disabled)
+----------------------------------------------------------------------
+The model uses the same balanced dataset but disables augmentation in the transforms (to compare with model 1.1).
+
+STEPS:
+1) (Virtual env already activated)
+
+2) Run the pipeline:
+   ./run_fasterrcnn_noaug_pipeline.sh
+   # or:
+   # python run_fasterrcnn_noaug_pipeline.py
+
+The pipeline will:
+ - Use datasets/mvtec_balanced/bottle
+ - Train with the --no_augmentation flag
+ - Save the model at: runs/fasterrcnn_balanced/balanced_resnet50_noaug_YYYYMMDD_HHMMSS
+ - Automatically run inference and generate metrics.json for comparison.
+
+
+1.3. Pipeline with DATASET WITHOUT AUGMENTED FILES (mvtec_balanced_noaug)
+----------------------------------------------------------------------
+The model is trained only on original images (dataset filtered to remove all augmented files).
+
+STEPS:
+1) (Virtual env already activated)
+
+2) Run the full pipeline:
+   ./run_fasterrcnn_noaug_dataset_pipeline.sh
+
+The script will:
+ - If needed: create datasets/mvtec_balanced_noaug/bottle containing only original images
+ - Train the model using train_balanced_noaug.py
+ - Save the model at: runs/fasterrcnn_balanced/balanced_resnet50_noaug_dataset_YYYYMMDD_HHMMSS
+ - Run inference_fasterrcnn.py and save metrics to:
+     runs/fasterrcnn_balanced/.../inference_val/metrics.json
+
+
+2. MASK R-CNN – INSTANCE SEGMENTATION (GOOD / DEFECT)
+======================================================================
+
+2.1. Pipeline WITH AUGMENTATION (maskrcnn_mvtec_bottle_augmented)
+----------------------------------------------------------------------
+STEPS:
+1) (Virtual env already activated)
+
+2) Run the pipeline:
+   python run_maskrcnn_pipeline.py --category bottle --epochs 50 --augmentation_factor 3
+
+The pipeline will:
+ - Prepare the COCO + masks dataset:
+     datasets/maskrcnn_mvtec_bottle
+ - Augment images + masks (augmentation_factor times):
+     datasets/maskrcnn_mvtec_bottle_augmented
+ - Train Mask R-CNN:
+     model_maskrcnn/maskrcnn_mvtec_YYYYMMDD_HHMMSS
+ - Run inference + metrics:
+     model_maskrcnn/maskrcnn_mvtec_.../inference_val/metrics.json
+
+
+2.2. Pipeline WITHOUT AUGMENTATION (only using original dataset)
+----------------------------------------------------------------------
+There are 2 options:
+
+**Option 1 – Use the main pipeline with skip_augment flag**  
+1) (Virtual env already activated)  
+2) Run:
+   python run_maskrcnn_pipeline.py --category bottle --epochs 50 --skip_augment
+
+**Option 2 – Use the dedicated no-aug dataset script**  
+1) (Virtual env already activated)  
+2) Run:
+   ./run_maskrcnn_noaug_dataset.sh
+
+This script will:
+ - If needed: prepare datasets/maskrcnn_mvtec_bottle from datasets/mvtec/bottle
+ - Train Mask R-CNN without augmentation:
+     model_maskrcnn/maskrcnn_mvtec_noaug_YYYYMMDD_HHMMSS
+ - Run inference (val) and save:
+     model_maskrcnn/maskrcnn_mvtec_noaug_.../inference_val/metrics.json
+
+
+3. YOLO – OBJECT DETECTION (GOOD / DEFECT)
+======================================================================
+
+3.1. Pipeline WITH AUGMENTATION (YOLO default – augmentation in training)
+----------------------------------------------------------------------
+STEPS:
+1) (Virtual env already activated)
+
+2) Prepare + (optionally) augment + train + inference as needed:
+
+   Example full basic pipeline:
+   python run_yolo_pipeline.py \
+       --source datasets/mvtec/bottle \
+       --output datasets/yolo_mvtec_bottle \
+       --augment \
+       --train \
+       --inference
+
+A simpler suggestion if the dataset is already prepared and you only want to train:
+   python run_yolo_pipeline.py \
+       --source datasets/mvtec/bottle \
+       --output datasets/yolo_mvtec_bottle \
+       --skip_prepare \
+       --augment \
+       --train \
+       --inference
+
+
+3.2. Pipeline WITHOUT AUGMENTATION (YOLO noaug)
+----------------------------------------------------------------------
+There is a dedicated script for YOLO no-augmentation.
+
+STEPS:
+1) (Virtual env already activated)
+
+2) Run:
+   ./run_yolo_noaug_pipeline.sh
+
+The script will:
+ - Prepare a YOLO dataset without augmentation:
+     datasets/yolo_mvtec_bottle_noaug
+ - Use the config:
+     datasets/yolo_yolo_mvtec_bottle_noaug.yaml
+ - Train YOLO (YOLOv11n) with **all augmentation parameters set to 0**
+ - Save the model and results to:
+     runs/yolo_mvtec_noaug/yolon_YYYYMMDD_HHMMSS
+
+3) After training, to evaluate and generate metrics.json:
+   python inference_yolo.py \
+       --model runs/yolo_mvtec_noaug/yolon_YYYYMMDD_HHMMSS/weights/best.pt \
+       --dataset datasets/yolo_mvtec_bottle_noaug \
+       --split val \
+       --output_dir runs/yolo_mvtec_noaug/yolon_YYYYMMDD_HHMMSS/inference_val \
+       --conf 0.25 \
+       --iou 0.5
+
+
+4. SSD – SINGLE SHOT DETECTOR
+======================================================================
+
+4.1. Pipeline WITH AUGMENTATION (SSD COCO + augment)
+----------------------------------------------------------------------
+STEPS:
+1) (Virtual env already activated)
+
+2) Run the full pipeline:
+   python run_ssd_pipeline.py --category bottle
+
+The script will:
+ - Prepare the COCO dataset:
+     datasets/ssd_mvtec_bottle
+ - Augment the dataset:
+     datasets/ssd_mvtec_bottle_augmented
+ - Train SSD:
+     model_ssd/ssd_mvtec_YYYYMMDD_HHMMSS
+ - Run inference + metrics:
+     model_ssd/ssd_mvtec_.../inference_val/metrics.json
+
+
+4.2. Train SSD WITHOUT AUGMENTATION (using original COCO dataset)
+----------------------------------------------------------------------
+The simplest way is to use the SSD pipeline and skip the augmentation step.
+
+STEPS:
+1) (Virtual env already activated)
+
+2) Run:
+   python run_ssd_pipeline.py --category bottle --skip_augment
+
+In this case:
+ - Training dataset: datasets/ssd_mvtec_bottle
+ - Model output: model_ssd/ssd_mvtec_YYYYMMDD_HHMMSS (no augmentation)
+ - Inference will still run and generate metrics.json in:
+     model_ssd/ssd_mvtec_.../inference_val/metrics.json
+
+
+5. NOTES – MODEL & NOTEBOOK COMPARISONS
+======================================================================
+
+1) Compare 4 models (WITH augmentation version):
+   - Notebook: model_comparison.ipynb
+   - Input: metrics.json for Faster R-CNN / Mask R-CNN / YOLO / SSD (augmented versions)
+
+2) Compare 4 models trained WITHOUT augmentation:
+   - Notebook: model_comparison_noaug.ipynb
+   - Input:
+       Faster R-CNN : runs/fasterrcnn_balanced/balanced_resnet50_noaug_dataset_.../inference_val/metrics.json  
+       Mask R-CNN   : model_maskrcnn/maskrcnn_mvtec_noaug_.../inference_val/metrics.json  
+       YOLO         : runs/yolo_mvtec_noaug/yolon_.../inference_val/metrics.json  
+       SSD          : model_ssd/ssd_mvtec_noaug_.../inference_val/metrics.json  
+
+3) Detailed comparison of augmentation vs no-augmentation + rotation test:
+   - Notebook: augmentation_comparison_analysis.ipynb
+
